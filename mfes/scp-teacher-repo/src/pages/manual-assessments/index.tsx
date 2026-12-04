@@ -8,6 +8,7 @@ import { showToastMessage } from '../../components/Toastify';
 import NoDataFound from '../../components/common/NoDataFound';
 import { getOfflineAssessmentDetails } from '../../services/AssesmentService';
 import { ICohort } from '../../utils/Interfaces';
+import { pagesLimit } from '../../utils/app.constant';
 import withAccessControl from '../../utils/hoc/withAccessControl';
 import ArrowDropDownSharpIcon from '@mui/icons-material/ArrowDropDownSharp';
 import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
@@ -22,6 +23,8 @@ import {
   Typography,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import NewPagination from '@shared-lib-v2/lib/NewPagination/NewPagination';
 import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import { useRouter } from 'next/router';
@@ -38,6 +41,10 @@ const AssessmentList = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [assessmentList, setAssessmentList] = useState([]);
   const [filteredAssessments, setFilteredAssessments] = useState([]);
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const [page, setPage] = useState(1);
+  // Mobile uses infinite scroll instead of pages, so it tracks how many are shown.
+  const [mobileVisibleCount, setMobileVisibleCount] = useState(pagesLimit);
   const [searchTerm, setSearchTerm] = useState('');
   const [classId, setClassId] = useState('');
   const [availableAssessmentTypes, setAvailableAssessmentTypes] = useState<
@@ -53,6 +60,7 @@ const AssessmentList = () => {
   const [centerData, setCenterData] = useState<{
     board: string;
     state: string;
+    stream: string[];
   } | null>(null);
   const [assessmentType, setAssessmentType] = useState<string>('pre');
   const [selectedSortOption, setSelectedSortOption] = useState<{
@@ -108,7 +116,15 @@ const AssessmentList = () => {
         cohort.customField.find((item: any) => item.label === 'BOARD')
           ?.selectedValues?.[0] || '';
 
-      setCenterData({ state: selectedState, board: selectedBoard });
+      const selectedStream: string[] =
+        cohort.customField.find((item: any) => item.label === 'STREAM')
+          ?.selectedValues || [];
+
+      setCenterData({
+        state: selectedState,
+        board: selectedBoard,
+        stream: selectedStream,
+      });
     }
   }, [classId, cohortsData]);
 
@@ -134,7 +150,8 @@ const AssessmentList = () => {
   useEffect(() => {
     const getDoIdForAssessmentReport = async (
       selectedState: string,
-      selectedBoard: string
+      selectedBoard: string,
+      selectedStream: string[]
     ) => {
       const filters = {
         program: getTenantProgramFilter(),
@@ -142,6 +159,7 @@ const AssessmentList = () => {
         status: ['Live'],
         primaryCategory: ['Practice Question Set'],
         evaluationType: ['offline'],
+        stream: selectedStream,
       };
       try {
         if (filters) {
@@ -216,7 +234,11 @@ const AssessmentList = () => {
 
     // Fetch when board info is available
     if (centerData && centerData?.board) {
-      getDoIdForAssessmentReport(centerData.state, centerData.board);
+      getDoIdForAssessmentReport(
+        centerData.state,
+        centerData.board,
+        centerData.stream
+      );
     } else {
       // If no board data, ensure loading is false
       setIsLoading(false);
@@ -380,6 +402,23 @@ const AssessmentList = () => {
       router.events.off('routeChangeStart', handleRouteChange);
     };
   }, [router]);
+
+  // Search, sort and filter all rebuild the list, so go back to the first page.
+  useEffect(() => {
+    setPage(1);
+    setMobileVisibleCount(pagesLimit);
+  }, [filteredAssessments]);
+
+  const totalAssessmentCount = filteredAssessments?.length || 0;
+  const totalPages = Math.ceil(totalAssessmentCount / pagesLimit);
+  // The whole list is already in memory, so paginate client-side.
+  const paginatedAssessments = isMobile
+    ? filteredAssessments?.slice(0, mobileVisibleCount)
+    : filteredAssessments?.slice((page - 1) * pagesLimit, page * pagesLimit);
+
+  const fetchMoreData = () => {
+    setMobileVisibleCount((prev) => prev + pagesLimit);
+  };
 
   return (
     <>
@@ -581,7 +620,7 @@ const AssessmentList = () => {
             }}
           >
             <Grid container spacing={{ xs: 2, sm: 2, md: 3 }}>
-              {filteredAssessments?.map((assessment: any) => (
+              {paginatedAssessments?.map((assessment: any) => (
                 <Grid
                   item
                   xs={12}
@@ -670,6 +709,19 @@ const AssessmentList = () => {
                 </Grid>
               ))}
             </Grid>
+
+            <Box sx={{ mt: 2, display: 'flex', justifyContent: 'end' }}>
+              <NewPagination
+                count={totalPages}
+                page={page}
+                onPageChange={(value: number) => setPage(value)}
+                fetchMoreData={fetchMoreData}
+                hasMore={mobileVisibleCount < totalAssessmentCount}
+                TotalCount={totalAssessmentCount}
+                pageSize={pagesLimit}
+                dataLength={paginatedAssessments?.length || 0}
+              />
+            </Box>
           </Box>
         </>
       )}
