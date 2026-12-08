@@ -87,19 +87,13 @@ const RegisterationFlow = () => {
   const [verificationChecked, setVerificationChecked] = useState(false);
 
   useEffect(() => {
-    let isMounted = true;
-    getVerifiedMobile().then((verified) => {
-      if (!isMounted) return;
-      if (verified?.mobile) {
-        setMobileFromQuery(verified.mobile);
-        setVerificationChecked(true);
-      } else {
-        router.replace('/');
-      }
-    });
-    return () => {
-      isMounted = false;
-    };
+    const verified = getVerifiedMobile();
+    if (verified?.mobile) {
+      setMobileFromQuery(verified.mobile);
+      setVerificationChecked(true);
+    } else {
+      router.replace('/');
+    }
   }, []);
 
   // OTP verification missing, expired or rejected by the backend at submit.
@@ -583,7 +577,7 @@ const RegisterationFlow = () => {
           { roleId: RoleId.STUDENT, tenantId: finalTenantId },
         ];
 
-        const verification = await getVerifiedMobile();
+        const verification = getVerifiedMobile();
         if (!verification) {
           handleVerificationFailed();
           return;

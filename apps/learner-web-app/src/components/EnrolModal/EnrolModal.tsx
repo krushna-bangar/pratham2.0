@@ -354,11 +354,11 @@ const EnrolModal: React.FC<EnrolModalProps> = ({
               fullWidth
               variant="contained"
               disableElevation
-              onClick={async () => {
+              onClick={() => {
                 if (hasExistingAccounts) {
                   setStep('account-exists');
                 } else {
-                  await setVerifiedMobile({ mobile, signupToken });
+                  setVerifiedMobile({ mobile, signupToken });
                   handleClose();
                   router.push(`/registration?tenantId=Pratham&enroll=${encodeURIComponent(programName)}`);
                 }
@@ -410,8 +410,8 @@ const EnrolModal: React.FC<EnrolModalProps> = ({
                 fullWidth
                 variant="contained"
                 disableElevation
-                onClick={async () => {
-                  await setVerifiedMobile({ mobile, signupToken });
+                onClick={() => {
+                  setVerifiedMobile({ mobile, signupToken });
                   handleClose();
                   router.push(`/registration?tenantId=Pratham&enroll=${encodeURIComponent(programName)}`);
                 }}

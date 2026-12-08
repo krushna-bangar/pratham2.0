@@ -27,54 +27,54 @@ describe('verifiedMobile', () => {
     sessionStorage.clear();
   });
 
-  it('returns the mobile and token saved after OTP', async () => {
+  it('returns the mobile and token saved after OTP', () => {
     const signupToken = fakeToken({ mobile: `+91${mobile}`, exp: nowSec() + 1800 });
-    await setVerifiedMobile({ mobile, signupToken });
-    expect(await getVerifiedMobile()).toEqual({ mobile, signupToken });
+    setVerifiedMobile({ mobile, signupToken });
+    expect(getVerifiedMobile()).toEqual({ mobile, signupToken });
   });
 
-  it('returns null when nothing was verified in this tab (shared link, new tab)', async () => {
-    expect(await getVerifiedMobile()).toBeNull();
+  it('returns null when nothing was verified in this tab (shared link, new tab)', () => {
+    expect(getVerifiedMobile()).toBeNull();
   });
 
-  it('returns null and forgets an expired token', async () => {
+  it('returns null and forgets an expired token', () => {
     const signupToken = fakeToken({ mobile: `+91${mobile}`, exp: nowSec() - 1 });
-    await setVerifiedMobile({ mobile, signupToken });
-    expect(await getVerifiedMobile()).toBeNull();
-    expect(sessionStorage.length).toBe(0);
+    setVerifiedMobile({ mobile, signupToken });
+    expect(getVerifiedMobile()).toBeNull();
+    expect(sessionStorage).toHaveLength(0);
   });
 
-  it('returns null when the token belongs to another mobile', async () => {
+  it('returns null when the token belongs to another mobile', () => {
     const signupToken = fakeToken({ mobile: '+911111111111', exp: nowSec() + 1800 });
-    await setVerifiedMobile({ mobile, signupToken });
-    expect(await getVerifiedMobile()).toBeNull();
+    setVerifiedMobile({ mobile, signupToken });
+    expect(getVerifiedMobile()).toBeNull();
   });
 
-  it('keeps the latest verification (e.g. after Resend OTP)', async () => {
+  it('keeps the latest verification (e.g. after Resend OTP)', () => {
     const first = fakeToken({ mobile: `+91${mobile}`, exp: nowSec() + 1800, n: 1 });
     const second = fakeToken({ mobile: `+91${mobile}`, exp: nowSec() + 1800, n: 2 });
-    await setVerifiedMobile({ mobile, signupToken: first });
-    await setVerifiedMobile({ mobile, signupToken: second });
-    expect((await getVerifiedMobile())?.signupToken).toBe(second);
+    setVerifiedMobile({ mobile, signupToken: first });
+    setVerifiedMobile({ mobile, signupToken: second });
+    expect(getVerifiedMobile()?.signupToken).toBe(second);
   });
 
-  it('works without a token (backend change not live yet) for 30 minutes', async () => {
+  it('works without a token (backend change not live yet) for 30 minutes', () => {
     const start = Date.now();
-    await setVerifiedMobile({ mobile });
-    expect(await getVerifiedMobile()).toEqual({ mobile });
+    setVerifiedMobile({ mobile });
+    expect(getVerifiedMobile()).toEqual({ mobile });
 
     jest.spyOn(Date, 'now').mockReturnValue(start + 31 * 60 * 1000);
-    expect(await getVerifiedMobile()).toBeNull();
+    expect(getVerifiedMobile()).toBeNull();
   });
 
-  it('treats corrupt storage as no verification', async () => {
+  it('treats corrupt storage as no verification', () => {
     sessionStorage.setItem('signupVerification', '{not json');
-    expect(await getVerifiedMobile()).toBeNull();
+    expect(getVerifiedMobile()).toBeNull();
   });
 
-  it('clears the verification after registration', async () => {
-    await setVerifiedMobile({ mobile });
+  it('clears the verification after registration', () => {
+    setVerifiedMobile({ mobile });
     clearVerifiedMobile();
-    expect(await getVerifiedMobile()).toBeNull();
+    expect(getVerifiedMobile()).toBeNull();
   });
 });

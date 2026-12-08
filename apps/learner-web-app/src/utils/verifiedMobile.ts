@@ -46,7 +46,7 @@ const readTokenPayload = (
 const sameMobile = (tokenMobile: string | undefined, mobile: string) =>
   !!tokenMobile && tokenMobile.replace(/^\+91/, '') === mobile;
 
-export const setVerifiedMobile = async (data: VerifiedMobile): Promise<void> => {
+export const setVerifiedMobile = (data: VerifiedMobile): void => {
   if (typeof window === 'undefined') return;
   const payload = data.signupToken ? readTokenPayload(data.signupToken) : null;
   const expiresAt = payload?.exp
@@ -62,7 +62,7 @@ export const setVerifiedMobile = async (data: VerifiedMobile): Promise<void> => 
 
 // Returns the verification for this tab, or null when there is none, it has
 // expired, or its token belongs to a different mobile.
-export const getVerifiedMobile = async (): Promise<VerifiedMobile | null> => {
+export const getVerifiedMobile = (): VerifiedMobile | null => {
   if (typeof window === 'undefined') return null;
   const raw = sessionStorage.getItem(STORAGE_KEY);
   if (!raw) return null;
