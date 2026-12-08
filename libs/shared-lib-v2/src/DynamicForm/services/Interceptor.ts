@@ -53,9 +53,20 @@ instance.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
+    // Learner self-registration has no session to refresh: its 401 means the
+    // OTP verification (x-signup-token) is missing, expired or invalid. Let the
+    // registration screen handle it instead of refreshing or logging out. Staff
+    // creating users send their own access token and keep the normal handling.
+    const headerOf = (name: string) =>
+      originalRequest?.headers?.get?.(name) ?? originalRequest?.headers?.[name];
+    const isLearnerSignupCreate =
+      !!originalRequest?.url?.includes('/account/create') &&
+      (!!headerOf('x-signup-token') || !headerOf('Authorization'));
+
     if (
       error?.response?.data?.responseCode === 401 &&
-      !originalRequest._retry
+      !originalRequest._retry &&
+      !isLearnerSignupCreate
     ) {
       if (error?.response?.request?.responseURL.includes('/auth/refresh')) {
         window.location.href = '/logout';

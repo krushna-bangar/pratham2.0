@@ -53,6 +53,8 @@ const EnrolModal: React.FC<EnrolModalProps> = ({
   const [mobileError, setMobileError] = useState('');
   const [otp, setOtp] = useState<string[]>(Array(OTP_LENGTH).fill(''));
   const [hash, setHash] = useState('');
+  // Proof of OTP from verify-otp; account create requires it for this mobile
+  const [signupToken, setSignupToken] = useState('');
   const [timer, setTimer] = useState(RESEND_SECONDS);
   const [loading, setLoading] = useState(false);
   const [existingFullName, setExistingFullName] = useState('');
@@ -73,6 +75,7 @@ const EnrolModal: React.FC<EnrolModalProps> = ({
     setMobileError('');
     setOtp(Array(OTP_LENGTH).fill(''));
     setHash('');
+    setSignupToken('');
     setTimer(RESEND_SECONDS);
     setExistingFullName('');
     setExistingUsernames([]);
@@ -140,6 +143,8 @@ const EnrolModal: React.FC<EnrolModalProps> = ({
         hash,
       });
       if (res?.result?.success || res?.result?.verified || res?.verified) {
+        // A new successful verify (e.g. after Resend) replaces any earlier token
+        setSignupToken(res?.result?.signupToken || '');
         try {
           const checkRes = await userCheck({ mobile });
           const users: any[] = checkRes?.result || [];
@@ -353,7 +358,7 @@ const EnrolModal: React.FC<EnrolModalProps> = ({
                 if (hasExistingAccounts) {
                   setStep('account-exists');
                 } else {
-                  await setVerifiedMobile({ mobile });
+                  await setVerifiedMobile({ mobile, signupToken });
                   handleClose();
                   router.push(`/registration?tenantId=Pratham&enroll=${encodeURIComponent(programName)}`);
                 }
@@ -406,7 +411,7 @@ const EnrolModal: React.FC<EnrolModalProps> = ({
                 variant="contained"
                 disableElevation
                 onClick={async () => {
-                  await setVerifiedMobile({ mobile });
+                  await setVerifiedMobile({ mobile, signupToken });
                   handleClose();
                   router.push(`/registration?tenantId=Pratham&enroll=${encodeURIComponent(programName)}`);
                 }}

@@ -34,6 +34,24 @@ export const createUser = async (userData: any): Promise<any> => {
   }
 };
 
+// Learner self-registration. signupToken (from verify-otp) proves the mobile
+// passed OTP; the backend requires it in the x-signup-token header. Unlike
+// createUser, errors are not swallowed: the caller needs to tell a failed or
+// expired verification (HTTP 401) apart from other failures.
+export const createLearnerAccount = async (
+  userData: any,
+  signupToken?: string
+): Promise<any> => {
+  const apiUrl: string = API_ENDPOINTS.accountCreate;
+  const headers = signupToken ? { 'x-signup-token': signupToken } : {};
+  const response = await post(
+    apiUrl,
+    await withEncryptedPassword(userData),
+    headers
+  );
+  return response?.data?.result;
+};
+
 export const userNameExist = async (userData: any): Promise<any> => {
   const apiUrl: string = API_ENDPOINTS.suggestUsername;
   try {

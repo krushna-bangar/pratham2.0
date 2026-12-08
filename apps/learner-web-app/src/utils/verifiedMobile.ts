@@ -1,91 +1,88 @@
-const STORAGE_KEY = '_pk_a7f3d9e1';
-const TTL_MS = 10 * 60 * 1000; // 10 minutes
+// Hand-off of the OTP-verified mobile from EnrolModal to the registration page.
+//
+// After verify-otp (reason "signup") the backend returns a signupToken: proof
+// that this mobile passed OTP. Account create requires it (x-signup-token
+// header), bound to the same mobile. We keep both in sessionStorage, which
+// belongs to this browser tab only: a copied or shared registration link opened
+// in another tab, browser or device carries no verification, so the
+// registration page sends that visitor home. It survives a refresh in the same
+// tab, so a real learner keeps their place.
+//
+// The check here is for the screens only. The backend verifies the token
+// itself on create; nothing stored in the browser is trusted on its own.
 
-interface VerifiedMobilePayload {
+const STORAGE_KEY = 'signupVerification';
+// Used when the backend sends no token (before the backend change is live) or
+// the token carries no expiry. Matches the backend's default token lifetime.
+const FALLBACK_TTL_MS = 30 * 60 * 1000;
+
+export interface VerifiedMobile {
   mobile: string;
+  signupToken?: string;
 }
 
-// Key lives only in memory (never persisted) so a hard refresh makes any
-// previously stored ciphertext undecryptable — correctly falling back to
-// an empty, editable mobile field, same as TTL expiry.
-//
-// NOTE: this only keeps the mobile number out of the sessionStorage
-// inspector. It is NOT proof of verification for the backend — the key
-// and these functions are loaded in the page's own JS, so anyone with
-// devtools console access can call getVerifiedMobile() directly. The
-// account-create endpoint must independently validate that the mobile was
-// OTP-verified (see backend requirement in PS-XXXX).
-let cryptoKeyPromise: Promise<CryptoKey> | null = null;
+interface StoredVerification extends VerifiedMobile {
+  expiresAt: number;
+}
 
-const getKey = (): Promise<CryptoKey> => {
-  if (!cryptoKeyPromise) {
-    cryptoKeyPromise = crypto.subtle.generateKey(
-      { name: 'AES-GCM', length: 256 },
-      true,
-      ['encrypt', 'decrypt']
-    );
+// Reads the token's payload without checking its signature (only the backend
+// can do that). Used to keep the screens in line with the token's own expiry
+// and mobile.
+const readTokenPayload = (
+  token: string
+): { exp?: number; mobile?: string } | null => {
+  try {
+    const part = token.split('.')[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    return JSON.parse(atob(padded));
+  } catch {
+    return null;
   }
-  return cryptoKeyPromise;
 };
 
-const toBase64 = (buf: ArrayBuffer | Uint8Array<ArrayBuffer>): string => {
-  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-};
+// The backend binds the token to "+91<mobile>"; the app works with 10 digits.
+const sameMobile = (tokenMobile: string | undefined, mobile: string) =>
+  !!tokenMobile && tokenMobile.replace(/^\+91/, '') === mobile;
 
-const fromBase64 = (b64: string): Uint8Array<ArrayBuffer> => {
-  const binary = atob(b64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-};
-
-export const setVerifiedMobile = async (
-  data: VerifiedMobilePayload
-): Promise<void> => {
+export const setVerifiedMobile = async (data: VerifiedMobile): Promise<void> => {
   if (typeof window === 'undefined') return;
-  const key = await getKey();
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const encoded = new TextEncoder().encode(
-    JSON.stringify({ ...data, expiresAt: Date.now() + TTL_MS })
-  );
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    key,
-    encoded
-  );
-  sessionStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify({ iv: toBase64(iv), data: toBase64(ciphertext) })
-  );
+  const payload = data.signupToken ? readTokenPayload(data.signupToken) : null;
+  const expiresAt = payload?.exp
+    ? payload.exp * 1000
+    : Date.now() + FALLBACK_TTL_MS;
+  const stored: StoredVerification = {
+    mobile: data.mobile,
+    ...(data.signupToken ? { signupToken: data.signupToken } : {}),
+    expiresAt,
+  };
+  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
 };
 
-export const getVerifiedMobile = async (): Promise<VerifiedMobilePayload | null> => {
+// Returns the verification for this tab, or null when there is none, it has
+// expired, or its token belongs to a different mobile.
+export const getVerifiedMobile = async (): Promise<VerifiedMobile | null> => {
   if (typeof window === 'undefined') return null;
   const raw = sessionStorage.getItem(STORAGE_KEY);
   if (!raw) return null;
   try {
-    const { iv, data } = JSON.parse(raw);
-    const key = await getKey();
-    const plainBuf = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: fromBase64(iv) },
-      key,
-      fromBase64(data)
-    );
-    const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
-    if (!parsed?.mobile || !parsed?.expiresAt || Date.now() > parsed.expiresAt) {
+    const stored: StoredVerification = JSON.parse(raw);
+    const valid =
+      !!stored?.mobile &&
+      typeof stored.expiresAt === 'number' &&
+      Date.now() < stored.expiresAt &&
+      (!stored.signupToken ||
+        sameMobile(readTokenPayload(stored.signupToken)?.mobile, stored.mobile));
+    if (!valid) {
       sessionStorage.removeItem(STORAGE_KEY);
       return null;
     }
-    return { mobile: parsed.mobile };
+    return {
+      mobile: stored.mobile,
+      ...(stored.signupToken ? { signupToken: stored.signupToken } : {}),
+    };
   } catch {
-    // Wrong/missing key (e.g. after a hard refresh) or corrupt data.
     sessionStorage.removeItem(STORAGE_KEY);
     return null;
   }
@@ -94,5 +91,4 @@ export const getVerifiedMobile = async (): Promise<VerifiedMobilePayload | null>
 export const clearVerifiedMobile = (): void => {
   if (typeof window === 'undefined') return;
   sessionStorage.removeItem(STORAGE_KEY);
-  cryptoKeyPromise = null;
 };

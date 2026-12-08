@@ -30,7 +30,7 @@ import { fetchForm } from '@shared-lib-v2/DynamicForm/components/DynamicFormCall
 import { FormContext } from '@shared-lib-v2/DynamicForm/components/DynamicFormConstant';
 import { useRouter } from 'next/navigation';
 import {
-  createUser,
+  createLearnerAccount,
   sendMessage,
 } from '@shared-lib-v2/DynamicForm/services/CreateUserService';
 import { RoleId } from '@shared-lib-v2/DynamicForm/utils/app.constant';
@@ -66,6 +66,7 @@ type UserAccount = {
 };
 const RegisterationFlow = () => {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const newAccount = searchParams.get('newAccount');
   // const tenantId = searchParams.get('tenantId');
   const { t, language } = useTranslation();
@@ -78,23 +79,39 @@ const RegisterationFlow = () => {
   const [invalidLinkModal, setInvalidLinkModal] = useState(false);
   const tenantId = searchParams.get('tenantId');
   const enroll = searchParams.get('enroll');
-  // Verified mobile never travels in the URL — it's handed off from EnrolModal via
-  // encrypted sessionStorage after OTP verification. Absent on direct access or a
-  // hard refresh (decryption key lives only in memory), which correctly falls back
-  // to an empty, editable mobile field.
+  // The form is only for a mobile verified by OTP in this tab: EnrolModal hands
+  // it over (with the backend's signupToken) through sessionStorage, never the
+  // URL. A copied or shared link, another tab, browser or device, or an expired
+  // verification has none, so the visitor is sent home without seeing the form.
   const [mobileFromQuery, setMobileFromQuery] = useState('');
+  const [verificationChecked, setVerificationChecked] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
     getVerifiedMobile().then((verified) => {
-      if (isMounted && verified?.mobile) {
+      if (!isMounted) return;
+      if (verified?.mobile) {
         setMobileFromQuery(verified.mobile);
+        setVerificationChecked(true);
+      } else {
+        router.replace('/');
       }
     });
     return () => {
       isMounted = false;
     };
   }, []);
+
+  // OTP verification missing, expired or rejected by the backend at submit.
+  // Send the learner back to the program page to verify again; the typed form
+  // stays in localStorage ('formData') and is filled in again on return.
+  const handleVerificationFailed = () => {
+    clearVerifiedMobile();
+    showToastMessage(t('LANDING.ENROL_MODAL.VERIFICATION_FAILED'), 'error');
+    router.replace(
+      enroll ? `/${encodeURIComponent(enroll.replace(/ /g, '-'))}` : '/'
+    );
+  };
   const [fetchedTenantId, setFetchedTenantId] = useState<string | null>(null);
   const [fetchedEnroll, setFetchedEnroll] = useState<string | null>(null);
 
@@ -144,8 +161,6 @@ const RegisterationFlow = () => {
 
   const [switchDialogOpen, setSwitchDialogOpen] = useState(false);
   const [userResponse, setUserResponse] = useState<any>(null);
-
-  const router = useRouter();
 
   const [confirmPassword, setConfirmPassword] = useState('');
   const [addSchema, setAddSchema] = useState(null);
@@ -568,6 +583,12 @@ const RegisterationFlow = () => {
           { roleId: RoleId.STUDENT, tenantId: finalTenantId },
         ];
 
+        const verification = await getVerifiedMobile();
+        if (!verification) {
+          handleVerificationFailed();
+          return;
+        }
+
         //delete mobile or guardian detail from dob
         let updated_payload = payload;
         if (isUnderEighteen(updated_payload?.dob)) {
@@ -628,6 +649,10 @@ const RegisterationFlow = () => {
           };
         }
 
+        // Register exactly the number verified by OTP (the backend checks it
+        // against the signup token)
+        updated_payload = { ...updated_payload, mobile: verification.mobile };
+
         const createuserPayload = {
           ...updated_payload,
           username: username,
@@ -640,7 +665,23 @@ const RegisterationFlow = () => {
           'loginLocalPayload',
           JSON.stringify(createuserPayload)
         );
-        const responseUserData = await createUser(createuserPayload);
+        let responseUserData: any = null;
+        try {
+          responseUserData = await createLearnerAccount(
+            createuserPayload,
+            verification.signupToken
+          );
+        } catch (createError: any) {
+          if (
+            createError?.response?.status === 401 ||
+            createError?.response?.data?.responseCode === 401
+          ) {
+            handleVerificationFailed();
+            return;
+          }
+          // Other failures keep the existing message below
+          console.error('error in creating account', createError?.message);
+        }
         console.log(responseUserData);
         if (responseUserData) {
           localStorage.removeItem('localPayload');
@@ -955,7 +996,7 @@ const RegisterationFlow = () => {
     >
       <Header />
 
-      {loading ? (
+      {loading || !verificationChecked ? (
         <Box
           width="100%"
           id="check"
